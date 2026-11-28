@@ -554,7 +554,7 @@
 
       // Single source of truth for the version stamp shown in the hub and
       // used to detect a newer deploy — bump this on every release.
-      const HUB_VERSION = 'v2026-11-07.1';
+      const HUB_VERSION = 'v2026-11-28.1';
 
       // A hard refresh appends `_bust` to force past any HTTP cache; strip it
       // back out once the fresh page has loaded so the address bar stays clean.
@@ -577,6 +577,7 @@
         { name: 'Holiday Planner',  icon: './icons/holidaycalendar.svg', url: 'https://benselby2a.github.io/holidaycalendar/' },
         { name: "What's Out There", icon: './icons/whatsoutthere.svg',   url: 'https://benselby2a.github.io/Whatsoutthere/' },
         { name: 'Days Out',         icon: './icons/daysout.svg',         url: 'https://benselby2a.github.io/daysout/' },
+        { name: 'MPT',              icon: './icons/presents.svg',        url: 'https://benselby2a.github.io/presents/' },
       ];
 
       const els = {
@@ -876,6 +877,9 @@
         // Days Out
         { schema: 'daysout', table: 'properties', app: 'Days Out' },
         { schema: 'daysout', table: 'visits', app: 'Days Out' },
+        // MPT (presents tracker)
+        { schema: 'presents', table: 'recipients', app: 'MPT' },
+        { schema: 'presents', table: 'gifts', app: 'MPT' },
         // Hub
         { schema: 'public', table: 'page_views', app: 'Hub' },
       ];
@@ -887,6 +891,7 @@
         'Holiday Planner':  { bg: 'rgba(255,152,0,0.12)',  border: 'rgba(255,152,0,0.3)' },
         "What's Out There": { bg: 'rgba(0,150,136,0.12)',  border: 'rgba(0,150,136,0.3)' },
         'Days Out':         { bg: 'rgba(179,80,63,0.12)',  border: 'rgba(179,80,63,0.3)' },
+        'MPT':              { bg: 'rgba(190,47,74,0.12)',  border: 'rgba(190,47,74,0.3)' },
         'Hub':              { bg: 'rgba(100,100,140,0.12)', border: 'rgba(100,100,140,0.3)' },
       };
 
