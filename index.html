@@ -554,7 +554,7 @@
 
       // Single source of truth for the version stamp shown in the hub and
       // used to detect a newer deploy — bump this on every release.
-      const HUB_VERSION = 'v2026-11-28.2';
+      const HUB_VERSION = 'v2026-11-28.3';
 
       // A hard refresh appends `_bust` to force past any HTTP cache; strip it
       // back out once the fresh page has loaded so the address bar stays clean.
@@ -879,7 +879,12 @@
         { schema: 'daysout', table: 'visits', app: 'Days Out' },
         // Present Tracker
         { schema: 'presents', table: 'recipients', app: 'Present Tracker' },
-        { schema: 'presents', table: 'gifts', app: 'Present Tracker' },
+        // Recent Activity must not reveal surprise presents: for gifts it only asks for the recipient's name
+        // (never the gift's own name), and falls back to a generic line if that lookup isn't available.
+        { schema: 'presents', table: 'gifts', app: 'Present Tracker',
+          auditSelect: 'id,updated_at,created_at,updated_by,recipients(name)',
+          auditSelectPlain: 'id,updated_at,created_at,updated_by',
+          auditNameFrom: 'recipients', auditFallbackText: 'Present updated' },
         // Hub
         { schema: 'public', table: 'page_views', app: 'Hub' },
       ];
@@ -909,9 +914,9 @@
         return cachedToken;
       }
 
-      async function restQuery(schema, table, { order, limit = 10, token } = {}) {
+      async function restQuery(schema, table, { order, limit = 10, token, select = '*' } = {}) {
         const authToken = token || await getAuthToken();
-        let url = `${SUPABASE_URL}/rest/v1/${table}?select=*&limit=${limit}`;
+        let url = `${SUPABASE_URL}/rest/v1/${table}?select=${select}&limit=${limit}`;
         if (order) url += `&order=${order}.desc`;
         const res = await fetch(url, {
           headers: {
@@ -1060,23 +1065,19 @@
 
           const tablePromises = DB_TABLES.map(async (entry) => {
             try {
-              let data = null;
-
-              // Try ordering by different timestamp columns
-              for (const col of ['viewed_at', 'updated_at', 'created_at', 'payment_date', 'start_date', 'holiday_date', 'date']) {
-                const res = await restQuery(entry.schema, entry.table, { order: col, limit: 10, token: authToken });
-                if (!res.error) { data = res.data; break; }
-              }
-
-              // Last resort — no ordering
-              if (!data) {
-                const res = await restQuery(entry.schema, entry.table, { limit: 10, token: authToken });
-                if (res.error) {
-                  console.warn(`[Audit] ${entry.schema}.${entry.table}: ${res.error.message}`);
-                  return;
+              // Try ordering by different timestamp columns, then fall back to no ordering.
+              const fetchRows = async (select) => {
+                for (const col of ['viewed_at', 'updated_at', 'created_at', 'payment_date', 'start_date', 'holiday_date', 'date']) {
+                  const res = await restQuery(entry.schema, entry.table, { order: col, limit: 10, token: authToken, select });
+                  if (!res.error) return res.data;
                 }
-                data = res.data;
-              }
+                const res = await restQuery(entry.schema, entry.table, { limit: 10, token: authToken, select });
+                if (res.error) { console.warn(`[Audit] ${entry.schema}.${entry.table}: ${res.error.message}`); return null; }
+                return res.data;
+              };
+              let data = await fetchRows(entry.auditSelect || '*');
+              if (!data && entry.auditSelectPlain) data = await fetchRows(entry.auditSelectPlain);
+              if (!data) return;
 
               if (entry.schema === 'savings') console.log(`[Audit-debug] ${entry.schema}.${entry.table}:`, JSON.stringify(data?.slice(0,2)));
 
@@ -1088,7 +1089,9 @@
                   ts: r.viewed_at || r.updated_at || r.created_at || r.payment_date || r.start_date || r.holiday_date || r.date || null,
                   user: r.user_id || r.updated_by || r.created_by || r.user_email || null,
                   email: r.user_email || null,
-                  summary: r.app_name ? `Opened ${r.app_name}` : (r.name || r.title || r.location || r.email || r.id || ''),
+                  summary: r.app_name ? `Opened ${r.app_name}`
+                    : entry.auditNameFrom ? ((r[entry.auditNameFrom] && r[entry.auditNameFrom].name) || entry.auditFallbackText || '')
+                    : (r.name || r.title || r.location || r.email || r.id || ''),
                 }));
               }
             } catch (err) {
