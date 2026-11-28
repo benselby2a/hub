@@ -194,13 +194,17 @@
       }
 
       /* ── Hub view ─────────────────────────────── */
+      /* The hub always fits on one screen: --s is a scale (1 = full size) that fitHub() lowers just far enough
+         that nothing needs scrolling. As it drops, icons, spacing and text shrink and more tiles sit per row. */
+      :root { --s: 1; }
+
       .hub {
         display: none;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         min-height: 100dvh;
-        padding: 2rem 1rem;
+        padding: max(44px, calc(2rem * var(--s))) 1rem calc(0.5rem * var(--s));
       }
 
       .hub.active {
@@ -208,15 +212,15 @@
       }
 
       .hub-title {
-        font-size: 2rem;
-        margin-bottom: 2rem;
+        font-size: calc(2rem * var(--s));
+        margin-bottom: calc(2rem * var(--s));
         text-align: center;
       }
 
       .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-        gap: 1.25rem;
+        grid-template-columns: repeat(auto-fit, minmax(calc(160px * var(--s)), 1fr));
+        gap: calc(1.25rem * var(--s));
         max-width: 480px;
         width: 100%;
       }
@@ -225,8 +229,8 @@
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 0.75rem;
-        padding: 1.5rem 1rem;
+        gap: calc(0.75rem * var(--s));
+        padding: calc(1.5rem * var(--s)) calc(1rem * var(--s));
         border-radius: 16px;
         background: var(--bg-tile);
         border: 1px solid var(--border-tile);
@@ -242,13 +246,13 @@
       }
 
       .tile img {
-        width: 72px;
-        height: 72px;
-        border-radius: 16px;
+        width: calc(72px * var(--s));
+        height: calc(72px * var(--s));
+        border-radius: calc(16px * var(--s));
       }
 
       .tile span {
-        font-size: 0.95rem;
+        font-size: max(0.7rem, calc(0.95rem * var(--s)));
         font-weight: 500;
         text-align: center;
       }
@@ -345,8 +349,8 @@
         display: flex;
         gap: 0.5rem;
         justify-content: center;
-        margin-top: 2rem;
-        padding-bottom: 0.5rem;
+        margin-top: calc(2rem * var(--s));
+        padding-bottom: calc(0.5rem * var(--s));
       }
 
       .hub-version {
@@ -354,7 +358,7 @@
         font-size: 0.5rem;
         color: var(--text-muted);
         opacity: 0.5;
-        padding-bottom: 2rem;
+        padding-bottom: calc(1rem * var(--s));
       }
 
       .hub-tool-btn {
@@ -554,7 +558,7 @@
 
       // Single source of truth for the version stamp shown in the hub and
       // used to detect a newer deploy — bump this on every release.
-      const HUB_VERSION = 'v2026-11-28.3';
+      const HUB_VERSION = 'v2026-11-28.4';
 
       // A hard refresh appends `_bust` to force past any HTTP cache; strip it
       // back out once the fresh page has loaded so the address bar stays clean.
@@ -680,6 +684,32 @@
           els.topBarUser.textContent = userEmail || '';
         }
       }
+
+      // ── Fit the hub to one screen ─────────────
+      // Shrinks the --s scale in small steps until the hub no longer needs scrolling (never below 0.42).
+      function fitHub() {
+        if (!els.hub.classList.contains('active')) return;
+        const root = document.documentElement;
+        let s = 1;
+        root.style.setProperty('--s', s);
+        // Content height = first child's top to last child's bottom, plus the hub's own padding. (The hub has
+        // min-height: 100dvh, so its own height can't be used: it is always at least a full screen.)
+        const needed = () => {
+          const kids = [...els.hub.children].filter((c) => c.offsetParent !== null || getComputedStyle(c).display !== 'none');
+          const first = kids[0].getBoundingClientRect(), last = kids[kids.length - 1].getBoundingClientRect();
+          const cs = getComputedStyle(els.hub);
+          return (last.bottom - first.top) + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+        };
+        while (needed() > window.innerHeight - 4 && s > 0.42) {
+          s = Math.round((s - 0.04) * 100) / 100;
+          root.style.setProperty('--s', s);
+        }
+      }
+      let fitQueued = false;
+      function queueFitHub() { if (fitQueued) return; fitQueued = true; requestAnimationFrame(() => { fitQueued = false; fitHub(); }); }
+      window.addEventListener('resize', queueFitHub);
+      window.addEventListener('orientationchange', queueFitHub);
+      new MutationObserver(queueFitHub).observe(els.hub, { attributes: true, attributeFilter: ['class'] });
 
       // ── Auth ───────────────────────────────────
       let currentUser = null;
