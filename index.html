@@ -807,30 +807,32 @@
         els.grid.appendChild(tile);
       });
 
-      // ── Blank-iframe detection (iOS swipe-back fallback) ──
-      let blankCheckInterval = null;
-      function startBlankCheck() {
-        stopBlankCheck();
-        blankCheckInterval = setInterval(() => {
-          if (!els.appView.classList.contains('active')) { stopBlankCheck(); return; }
-          try {
-            const src = els.appFrame.src;
-            if (!src || src === 'about:blank' || src === '') {
-              closeApp(false);
-            }
-          } catch (e) { /* cross-origin — iframe still has content */ }
-        }, 500);
-      }
-      function stopBlankCheck() {
-        if (blankCheckInterval) { clearInterval(blankCheckInterval); blankCheckInterval = null; }
-      }
-
       // The app view slides in from the right on open and back out on close.
       // It must stay display:flex (.active) for the whole slide-out, so
       // hiding it and clearing the iframe is deferred until the transition ends.
       const APP_SLIDE_MS = 220;
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
       let closeTimer = null;
+      let currentAppUrl = '';
+
+      // Navigate the iframe with location.replace rather than setting src:
+      // src changes add entries to the shared session history, so a native
+      // swipe-back could step the iframe itself back to a blank page.
+      function loadInFrame(url) {
+        try {
+          els.appFrame.contentWindow.location.replace(url);
+        } catch (e) {
+          els.appFrame.src = url;
+        }
+      }
+
+      function frameIsBlank() {
+        try {
+          return els.appFrame.contentWindow.location.href === 'about:blank';
+        } catch (e) {
+          return false; // cross-origin — the frame still has content
+        }
+      }
 
       function openApp(app) {
         clearTimeout(closeTimer);
@@ -838,35 +840,43 @@
         els.topBar.classList.remove('active');
         els.appView.classList.add('active');
         els.appTitle.textContent = '';
-        els.appFrame.src = app.url;
-        els.appFrame.onload = () => sendThemeToFrame();
         history.pushState({ app: app.name }, '', `#${app.name.toLowerCase().replace(/\s+/g, '-')}`);
+        currentAppUrl = app.url;
+        els.appFrame.onload = () => {
+          if (!els.appView.classList.contains('active')) return;
+          if (frameIsBlank()) goBackToHub();
+          else sendThemeToFrame();
+        };
+        loadInFrame(app.url);
         logPageView(app.name);
-        startBlankCheck();
         // Two frames so the off-screen starting position is painted before
         // .open triggers the transition.
         requestAnimationFrame(() => requestAnimationFrame(() => els.appView.classList.add('open')));
       }
 
-      function closeApp(fromPopstate) {
+      // Closes the app view. The history entry pushed by openApp is popped
+      // (via the popstate handler) rather than a new entry pushed, so the
+      // stack never grows and a later swipe-back can't land on a stale entry.
+      function goBackToHub() {
+        if (!els.appView.classList.contains('open')) return;
+        if (history.state && history.state.app) history.back();
+        else closeApp();
+      }
+
+      function closeApp() {
         els.hub.classList.add('active');
         els.topBar.classList.add('active');
-        stopBlankCheck();
         els.appView.classList.remove('open');
         const finish = () => {
           els.appView.classList.remove('active');
-          els.appFrame.src = '';
+          loadInFrame('about:blank');
         };
         clearTimeout(closeTimer);
         if (reducedMotion.matches) finish();
         else closeTimer = setTimeout(finish, APP_SLIDE_MS);
-        // If triggered by back button click, update URL; popstate already did it
-        if (!fromPopstate) {
-          history.pushState({}, '', location.pathname);
-        }
       }
 
-      els.backBtn.addEventListener('click', () => closeApp(false));
+      els.backBtn.addEventListener('click', goBackToHub);
 
       // ── Edge-swipe to return to hub ────────────
       // A touch gesture started inside the iframe doesn't bubble out to
@@ -891,17 +901,15 @@
         swipeStartX = null;
         swipeStartY = null;
         if (dx > SWIPE_BACK_THRESHOLD && dy < SWIPE_BACK_THRESHOLD) {
-          closeApp(false);
+          goBackToHub();
         }
       }, { passive: true });
 
       els.refreshBtn.addEventListener('click', () => {
-        const currentSrc = els.appFrame.src;
-        if (!currentSrc) return;
-        const url = new URL(currentSrc);
+        if (!currentAppUrl) return;
+        const url = new URL(currentAppUrl);
         url.searchParams.set('_bust', Date.now());
-        els.appFrame.src = url.toString();
-        els.appFrame.onload = () => sendThemeToFrame();
+        loadInFrame(url.toString());
       });
 
       // ── Auto-update check ─────────────────────
@@ -934,24 +942,11 @@
       setInterval(checkForUpdate, 10 * 60 * 1000);
 
       window.addEventListener('popstate', () => {
-        if (els.appView.classList.contains('active')) {
-          closeApp(true);
-        }
+        if (els.appView.classList.contains('open')) closeApp();
       });
 
-      // Fallback: detect when iOS swipe-back blanks the iframe
-      // The iframe can capture the gesture and navigate its own history to about:blank
-      window.addEventListener('pageshow', () => {
-        if (els.appView.classList.contains('active') && !els.appFrame.src) {
-          closeApp(false);
-        }
-      });
-
-      // Also handle hash-based navigation as backup
       window.addEventListener('hashchange', () => {
-        if (!location.hash && els.appView.classList.contains('active')) {
-          closeApp(true);
-        }
+        if (!location.hash && els.appView.classList.contains('open')) closeApp();
       });
 
       // ── Database table map ────────────────────
