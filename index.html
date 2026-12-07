@@ -480,6 +480,24 @@
         cursor: pointer;
       }
 
+      .audit-filters {
+        display: flex;
+        gap: 0.5rem;
+        padding: 0.5rem 1rem;
+        border-bottom: 1px solid var(--border-tile);
+      }
+
+      .audit-filters select {
+        flex: 1;
+        min-width: 0;
+        padding: 0.35rem 0.4rem;
+        font-size: 0.75rem;
+        color: var(--text);
+        background: var(--bg-input);
+        border: 1px solid var(--border-tile);
+        border-radius: 6px;
+      }
+
       .audit-scroll {
         overflow-y: auto;
         padding: 0.5rem 1rem 1rem;
@@ -591,6 +609,10 @@
           <h2>Recent Activity</h2>
           <button class="audit-close" id="audit-close">✕</button>
         </div>
+        <div class="audit-filters">
+          <select id="audit-filter-app" aria-label="Filter by app"><option value="">All apps</option></select>
+          <select id="audit-filter-user" aria-label="Filter by user"><option value="">All users</option></select>
+        </div>
         <div class="audit-scroll" id="audit-scroll">
           <p class="audit-loading">Loading…</p>
         </div>
@@ -615,7 +637,7 @@
 
       // Single source of truth for the version stamp shown in the hub and
       // used to detect a newer deploy — bump this on every release.
-      const HUB_VERSION = 'v2026-12-07.1';
+      const HUB_VERSION = 'v2026-12-07.2';
 
       // A hard refresh appends `_bust` to force past any HTTP cache; strip it
       // back out once the fresh page has loaded so the address bar stays clean.
@@ -1162,6 +1184,8 @@
       document.getElementById('btn-audit-log').addEventListener('click', async () => {
         auditOverlay.classList.remove('hidden');
         auditScroll.innerHTML = '<p class="audit-loading">Loading…</p>';
+        document.getElementById('audit-filter-app').innerHTML = '<option value="">All apps</option>';
+        document.getElementById('audit-filter-user').innerHTML = '<option value="">All users</option>';
 
         try {
           const rows = [];
@@ -1237,19 +1261,18 @@
           await Promise.all(tablePromises);
 
 
-          // Sort by timestamp descending, take 50
+          if (!rows.length) {
+            auditScroll.innerHTML = '<p class="audit-loading">No data found.</p>';
+            return;
+          }
+
+          // Sort by timestamp descending
           rows.sort((a, b) => {
             if (!a.ts && !b.ts) return 0;
             if (!a.ts) return 1;
             if (!b.ts) return -1;
             return b.ts.localeCompare(a.ts);
           });
-          const top = rows.slice(0, 50);
-
-          if (!top.length) {
-            auditScroll.innerHTML = '<p class="audit-loading">No data found.</p>';
-            return;
-          }
 
           // Build user lookup from current session + any rows carrying an email
           const userMap = {};
@@ -1290,30 +1313,65 @@
             return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
           }
 
-          let html = '<table class="audit-table"><tbody>';
-          let lastDay = null;
-          for (let i = 0; i < top.length; i++) {
-            const r = top[i];
-            const day = dayLabel(r.ts);
-            if (day !== lastDay) {
-              html += `<tr class="audit-day-header"><td colspan="3">${day}</td></tr>`;
-              lastDay = day;
+          // Filter menus: options come from whatever the loaded rows contain.
+          // Users are keyed by their resolved label so one person who appears
+          // under both a user id and an email is a single entry.
+          const NO_USER = '__none__';
+          const appSelect = document.getElementById('audit-filter-app');
+          const userSelect = document.getElementById('audit-filter-user');
+          const fillSelect = (select, allLabel, entries) => {
+            select.innerHTML = '';
+            select.add(new Option(allLabel, ''));
+            entries.forEach(([value, label]) => select.add(new Option(label, value)));
+          };
+          const byLabel = (a, b) => a[1].localeCompare(b[1]);
+          fillSelect(appSelect, 'All apps',
+            [...new Set(rows.map(r => r.app))].map(a => [a, a]).sort(byLabel));
+          const userEntries = [...new Set(rows.map(r => resolveUser(r.user)).filter(Boolean))].map(u => [u, u]).sort(byLabel);
+          if (rows.some(r => !r.user)) userEntries.push([NO_USER, 'No user']);
+          fillSelect(userSelect, 'All users', userEntries);
+
+          const renderAudit = () => {
+            const wantApp = appSelect.value;
+            const wantUser = userSelect.value;
+            const top = rows.filter(r =>
+              (!wantApp || r.app === wantApp) &&
+              (!wantUser || (wantUser === NO_USER ? !r.user : resolveUser(r.user) === wantUser))
+            ).slice(0, 50);
+
+            if (!top.length) {
+              auditScroll.innerHTML = '<p class="audit-loading">No activity matches these filters.</p>';
+              return;
             }
-            const prev = i > 0 ? top[i - 1] : null;
-            const next = i < top.length - 1 ? top[i + 1] : null;
-            const inGroup = isGrouped(r, prev) || isGrouped(r, next);
-            const colors = APP_COLORS[r.app] || { bg: 'transparent', border: 'transparent' };
-            const style = inGroup
-              ? `background:${colors.bg};border-left:3px solid ${colors.border}`
-              : '';
-            const time = r.ts ? new Date(r.ts).toLocaleString('en-GB', { hour:'2-digit', minute:'2-digit' }) : '—';
-            const detail = String(r.summary).slice(0, 30);
-            const user = resolveUser(r.user);
-            const userHtml = user ? `<span class="audit-user">${user.split('@')[0]}</span>` : '';
-            html += `<tr style="${style}"><td class="col-time">${time}</td><td class="col-app"><span class="schema-tag">${r.app}</span> <span class="table-name">${r.table}</span>${userHtml}</td><td class="col-detail">${detail}</td></tr>`;
-          }
-          html += '</tbody></table>';
-          auditScroll.innerHTML = html;
+
+            let html = '<table class="audit-table"><tbody>';
+            let lastDay = null;
+            for (let i = 0; i < top.length; i++) {
+              const r = top[i];
+              const day = dayLabel(r.ts);
+              if (day !== lastDay) {
+                html += `<tr class="audit-day-header"><td colspan="3">${day}</td></tr>`;
+                lastDay = day;
+              }
+              const prev = i > 0 ? top[i - 1] : null;
+              const next = i < top.length - 1 ? top[i + 1] : null;
+              const inGroup = isGrouped(r, prev) || isGrouped(r, next);
+              const colors = APP_COLORS[r.app] || { bg: 'transparent', border: 'transparent' };
+              const style = inGroup
+                ? `background:${colors.bg};border-left:3px solid ${colors.border}`
+                : '';
+              const time = r.ts ? new Date(r.ts).toLocaleString('en-GB', { hour:'2-digit', minute:'2-digit' }) : '—';
+              const detail = String(r.summary).slice(0, 30);
+              const user = resolveUser(r.user);
+              const userHtml = user ? `<span class="audit-user">${user.split('@')[0]}</span>` : '';
+              html += `<tr style="${style}"><td class="col-time">${time}</td><td class="col-app"><span class="schema-tag">${r.app}</span> <span class="table-name">${r.table}</span>${userHtml}</td><td class="col-detail">${detail}</td></tr>`;
+            }
+            html += '</tbody></table>';
+            auditScroll.innerHTML = html;
+          };
+          appSelect.onchange = renderAudit;
+          userSelect.onchange = renderAudit;
+          renderAudit();
         } catch (err) {
           auditScroll.innerHTML = `<p class="audit-loading">Error: ${err.message}</p>`;
         }
