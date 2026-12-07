@@ -336,6 +336,18 @@
         overscroll-behavior-x: none;
       }
 
+      /* Thin strip along the left edge: catches an edge-swipe gesture on
+         the embedded app (which doesn't bubble out of the iframe) so it
+         can be treated as "go back to the hub". */
+      .swipe-edge {
+        position: absolute;
+        top: 40px;
+        bottom: 0;
+        left: 0;
+        width: 20px;
+        z-index: 5;
+      }
+
       .loading {
         display: flex;
         align-items: center;
@@ -549,6 +561,7 @@
         <button class="theme-toggle" id="app-theme-toggle" aria-label="Toggle theme">🌙</button>
       </div>
       <iframe class="app-frame" id="app-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-storage-access-by-user-activation" allow="web-share"></iframe>
+      <div class="swipe-edge" id="swipe-edge"></div>
     </div>
 
     <script>
@@ -602,6 +615,7 @@
         appTitle:   document.getElementById('app-bar-title'),
         backBtn:    document.getElementById('back-btn'),
         refreshBtn: document.getElementById('refresh-btn'),
+        swipeEdge:  document.getElementById('swipe-edge'),
         hubRefreshBtn: document.getElementById('hub-refresh-btn'),
         hubVersion: document.getElementById('hub-version'),
         toggle:     document.getElementById('theme-toggle'),
@@ -809,6 +823,33 @@
       }
 
       els.backBtn.addEventListener('click', () => closeApp(false));
+
+      // ── Edge-swipe to return to hub ────────────
+      // A touch gesture started inside the iframe doesn't bubble out to
+      // this document, so the OS edge-swipe-back gesture can't reliably
+      // reach our popstate handler. Detect it ourselves on a thin strip
+      // along the left edge of the app view instead.
+      const SWIPE_BACK_THRESHOLD = 60;
+      let swipeStartX = null;
+      let swipeStartY = null;
+
+      els.swipeEdge.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        swipeStartX = e.touches[0].clientX;
+        swipeStartY = e.touches[0].clientY;
+      }, { passive: true });
+
+      els.swipeEdge.addEventListener('touchend', (e) => {
+        if (swipeStartX === null) return;
+        const touch = e.changedTouches[0];
+        const dx = touch.clientX - swipeStartX;
+        const dy = Math.abs(touch.clientY - swipeStartY);
+        swipeStartX = null;
+        swipeStartY = null;
+        if (dx > SWIPE_BACK_THRESHOLD && dy < SWIPE_BACK_THRESHOLD) {
+          closeApp(false);
+        }
+      }, { passive: true });
 
       els.refreshBtn.addEventListener('click', () => {
         const currentSrc = els.appFrame.src;
