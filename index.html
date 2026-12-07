@@ -286,6 +286,12 @@
         transform: translateX(0);
       }
 
+      /* While sliding out (or before sliding in) the view is still a
+         full-screen layer; don't let it swallow taps meant for the hub. */
+      .app-view:not(.open) {
+        pointer-events: none;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         .app-view { transition: none; }
       }
@@ -857,13 +863,20 @@
       // Closes the app view. The history entry pushed by openApp is popped
       // (via the popstate handler) rather than a new entry pushed, so the
       // stack never grows and a later swipe-back can't land on a stale entry.
+      let backRequested = false;
       function goBackToHub() {
         if (!els.appView.classList.contains('open')) return;
-        if (history.state && history.state.app) history.back();
-        else closeApp();
+        if (history.state && history.state.app) {
+          backRequested = true;
+          history.back();
+        } else {
+          closeApp(true);
+        }
       }
 
-      function closeApp() {
+      // animate=false is for closes the OS already animated (native
+      // swipe-back), where a second slide-out would just flash the app again.
+      function closeApp(animate) {
         els.hub.classList.add('active');
         els.topBar.classList.add('active');
         els.appView.classList.remove('open');
@@ -872,7 +885,7 @@
           loadInFrame('about:blank');
         };
         clearTimeout(closeTimer);
-        if (reducedMotion.matches) finish();
+        if (!animate || reducedMotion.matches) finish();
         else closeTimer = setTimeout(finish, APP_SLIDE_MS);
       }
 
@@ -942,11 +955,13 @@
       setInterval(checkForUpdate, 10 * 60 * 1000);
 
       window.addEventListener('popstate', () => {
-        if (els.appView.classList.contains('open')) closeApp();
+        const animate = backRequested;
+        backRequested = false;
+        if (els.appView.classList.contains('open')) closeApp(animate);
       });
 
       window.addEventListener('hashchange', () => {
-        if (!location.hash && els.appView.classList.contains('open')) closeApp();
+        if (!location.hash && els.appView.classList.contains('open')) closeApp(false);
       });
 
       // ── Database table map ────────────────────
