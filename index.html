@@ -263,10 +263,21 @@
         position: fixed;
         inset: 0;
         flex-direction: column;
+        background: var(--bg-body);
+        transform: translateX(100%);
+        transition: transform 0.22s ease-out;
       }
 
       .app-view.active {
         display: flex;
+      }
+
+      .app-view.open {
+        transform: translateX(0);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .app-view { transition: none; }
       }
 
       .app-bar {
@@ -687,7 +698,7 @@
         els.loading.style.display = 'none';
         els.authView.style.display = 'none';
         els.hub.classList.remove('active');
-        els.appView.classList.remove('active');
+        els.appView.classList.remove('active', 'open');
         els.topBar.classList.remove('active');
 
         if (view === 'auth') {
@@ -798,7 +809,15 @@
         if (blankCheckInterval) { clearInterval(blankCheckInterval); blankCheckInterval = null; }
       }
 
+      // The app view slides in from the right on open and back out on close.
+      // It must stay display:flex (.active) for the whole slide-out, so
+      // hiding it and clearing the iframe is deferred until the transition ends.
+      const APP_SLIDE_MS = 220;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      let closeTimer = null;
+
       function openApp(app) {
+        clearTimeout(closeTimer);
         els.hub.classList.remove('active');
         els.topBar.classList.remove('active');
         els.appView.classList.add('active');
@@ -808,14 +827,23 @@
         history.pushState({ app: app.name }, '', `#${app.name.toLowerCase().replace(/\s+/g, '-')}`);
         logPageView(app.name);
         startBlankCheck();
+        // Two frames so the off-screen starting position is painted before
+        // .open triggers the transition.
+        requestAnimationFrame(() => requestAnimationFrame(() => els.appView.classList.add('open')));
       }
 
       function closeApp(fromPopstate) {
-        els.appView.classList.remove('active');
         els.hub.classList.add('active');
         els.topBar.classList.add('active');
-        els.appFrame.src = '';
         stopBlankCheck();
+        els.appView.classList.remove('open');
+        const finish = () => {
+          els.appView.classList.remove('active');
+          els.appFrame.src = '';
+        };
+        clearTimeout(closeTimer);
+        if (reducedMotion.matches) finish();
+        else closeTimer = setTimeout(finish, APP_SLIDE_MS);
         // If triggered by back button click, update URL; popstate already did it
         if (!fromPopstate) {
           history.pushState({}, '', location.pathname);
