@@ -171,8 +171,10 @@
         transition: background 0.15s;
       }
 
-      .sign-out-btn:hover {
-        background: var(--btn-hover);
+      @media (hover: hover) {
+        .sign-out-btn:hover {
+          background: var(--btn-hover);
+        }
       }
 
       .theme-toggle {
@@ -189,8 +191,10 @@
         transition: background 0.15s;
       }
 
-      .theme-toggle:hover {
-        background: var(--btn-hover);
+      @media (hover: hover) {
+        .theme-toggle:hover {
+          background: var(--btn-hover);
+        }
       }
 
       /* ── Hub view ─────────────────────────────── */
@@ -240,9 +244,15 @@
         color: inherit;
       }
 
-      .tile:hover {
-        transform: translateY(-3px);
-        border-color: var(--border-tile-hover);
+      @media (hover: hover) {
+        .tile:hover {
+          transform: translateY(-3px);
+          border-color: var(--border-tile-hover);
+        }
+      }
+
+      .tile:active {
+        transform: scale(0.97);
       }
 
       .tile img {
@@ -305,8 +315,10 @@
         transition: background 0.15s;
       }
 
-      .back-btn:hover {
-        background: var(--btn-hover);
+      @media (hover: hover) {
+        .back-btn:hover {
+          background: var(--btn-hover);
+        }
       }
 
       .app-bar-title {
@@ -329,8 +341,10 @@
         transition: background 0.15s;
       }
 
-      .refresh-btn:hover {
-        background: var(--btn-hover);
+      @media (hover: hover) {
+        .refresh-btn:hover {
+          background: var(--btn-hover);
+        }
       }
 
       .app-frame {
@@ -395,9 +409,11 @@
         transition: background 0.15s, color 0.15s;
       }
 
-      .hub-tool-btn:hover {
-        background: var(--btn-hover);
-        color: var(--text);
+      @media (hover: hover) {
+        .hub-tool-btn:hover {
+          background: var(--btn-hover);
+          color: var(--text);
+        }
       }
 
       /* ── Audit overlay ─────────────────────── */
